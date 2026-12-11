@@ -1,4 +1,6 @@
-export { evaluate } from './engine';
-export { ANALYTES, QUALITY, RULESET_VERSION, referenceRangeFor } from './ruleset';
-export { toCanonical } from './units';
-export type * from './types';
+export { evaluate } from './engine.ts';
+export { ANALYTES, QUALITY, RULESET_VERSION, referenceRangeFor } from './ruleset.ts';
+export { toCanonical } from './units.ts';
+export { CSV_REQUIRED, parseLabCsv, splitCsvLine } from './csv.ts';
+export type { CsvError, CsvImport } from './csv.ts';
+export type * from './types.ts';

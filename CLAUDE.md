@@ -20,6 +20,9 @@ Instructions for Claude Code sessions working in this repository.
   - Install / run: `cd REACTMOD && npm install && npm run dev`
   - Before pushing: `npm run build` (type-check + build) and `npm test` must pass.
   - Demo data lives only in `REACTMOD/src/data/mock.ts`.
+- `supabase/` — migrations and Edge Functions (not deployed yet; run steps in `supabase/README.md`).
+  - `supabase/functions/_shared/labRules` and `_shared/aiExplain` are generated: edit `REACTMOD/src/lib/...`, then run `npm run sync:shared` in `REACTMOD/`. A test fails if they drift.
+  - Database changes go in a NEW migration file; never edit a migration that may already have been applied.
 
 ## Ground rules
 

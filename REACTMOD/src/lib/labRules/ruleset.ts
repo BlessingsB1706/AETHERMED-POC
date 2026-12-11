@@ -1,4 +1,4 @@
-import type { Analyte, Patient, Sex } from './types';
+import type { Analyte, Patient, Sex } from './types.ts';
 
 /**
  * THE RULESET. Bump RULESET_VERSION on every change and record why in the changelog below.
@@ -9,8 +9,9 @@ import type { Analyte, Patient, Sex } from './types';
  *
  * Changelog
  *   2026.11-demo.1  First ruleset: ranges, criticals, deltas, plausibility, quality, Duffy-null ANC.
+ *   2026.12-demo.2  No rule changes. Explicit .ts imports so the same file runs in the server functions (Deno).
  */
-export const RULESET_VERSION = '2026.11-demo.1';
+export const RULESET_VERSION = '2026.12-demo.2';
 
 export interface RangeRule {
   low: number;

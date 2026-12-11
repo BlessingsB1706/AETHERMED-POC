@@ -1,5 +1,5 @@
-import { ANALYTES } from './ruleset';
-import type { Analyte } from './types';
+import { ANALYTES } from './ruleset.ts';
+import type { Analyte } from './types.ts';
 
 /** Converters into each analyte's canonical unit. Add a country's local units here. */
 const CONVERT: Partial<Record<Analyte, Record<string, (v: number) => number>>> = {

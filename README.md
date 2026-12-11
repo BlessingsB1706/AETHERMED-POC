@@ -152,6 +152,8 @@ Lab review is mostly fixed rules, so we write them as **versioned, tested code**
 3. A pathologist or senior lab scientist approves the pull request.
 4. Every evaluation stores the `rulesetVersion` it ran with, so any past flag can be explained in an audit.
 
+**Status:** the server side is built: database migrations, the `evaluate-report` function and CSV import (try **Lab review → Import CSV** with the sample file). Steps to run it are in [`supabase/README.md`](./supabase/README.md).
+
 **Path to production:**
 - **Server-side:** run `evaluate()` on the server for every incoming result. The browser copy is for the demo. The function is pure TypeScript, so the same file runs in a Supabase Edge Function or Node.
 - **Storage:** save each evaluation (decision, flags, ruleset version, reviewer action) in an append-only audit table.
@@ -160,7 +162,9 @@ Lab review is mostly fixed rules, so we write them as **versioned, tested code**
 
 **Next rules to add:** pediatric and pregnancy ranges, local reference intervals from partner labs' own healthy-population data, more analytes (liver panel, lipids, HbA1c, malaria RDT/microscopy agreement), and Westgard QC rules for daily controls.
 
-### Layer 2: language model with a curated library (next to build)
+### Layer 2: language model with a curated library (built, not yet deployed)
+
+**Status:** the contract (prompt, library, output schema, de-identified input, guardrails) is in `REACTMOD/src/lib/aiExplain/`. The server function is `supabase/functions/ai-explain`. The Lab review page has an **Explain** panel that runs a demo stand-in through the same guardrails. Deployment steps are in [`supabase/README.md`](./supabase/README.md).
 
 The language model **explains**; it never **decides**. The decision always comes from Layer 1 or a human.
 

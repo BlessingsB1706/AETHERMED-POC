@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { evaluate, RULESET_VERSION, toCanonical } from './index';
-import type { LabReport, LabResult, Patient } from './types';
+import type { LabReport, LabResult, Patient } from './types.ts';
 
 const adultF: Patient = { id: 'p1', sex: 'F', ageYears: 34 };
 const T0 = '2026-11-20T08:00:00Z';

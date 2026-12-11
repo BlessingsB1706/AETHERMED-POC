@@ -1,8 +1,9 @@
-import { AlertTriangle, CheckCircle2, FlaskConical, Info, PhoneCall, RotateCcw, Search } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { AlertTriangle, CheckCircle2, Download, FlaskConical, Info, PhoneCall, RotateCcw, Search, Sparkles, Upload } from 'lucide-react';
+import { useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { Badge, Card, DemoBanner, PageHeader } from '../../components/ui';
-import { labCases } from '../../data/mock';
-import { ANALYTES, evaluate, referenceRangeFor, RULESET_VERSION, type Decision, type Flag } from '../../lib/labRules';
+import { labCases, type LabCase } from '../../data/mock';
+import { buildExplainInput, checkExplanation, demoExplain, type Audience } from '../../lib/aiExplain/contract';
+import { ANALYTES, evaluate, parseLabCsv, referenceRangeFor, RULESET_VERSION, type CsvError, type Decision, type Flag } from '../../lib/labRules';
 
 const DECISION_UI: Record<Decision, { label: string; text: string; cls: string; icon: typeof CheckCircle2 }> = {
   'auto-verify': { label: 'Auto-verify', text: 'All rules passed. Safe to release without manual review.', cls: 'border-emerald-200 bg-emerald-50 text-emerald-700', icon: CheckCircle2 },
@@ -16,8 +17,31 @@ const flagTint = (f: Flag) => (f.severity === 'critical' ? 'text-red-600' : f.se
 
 export function ProLabReview() {
   const [idx, setIdx] = useState(0);
-  const c = labCases[idx];
+  const [imported, setImported] = useState<LabCase[]>([]);
+  const [csvErrors, setCsvErrors] = useState<CsvError[]>([]);
+  const [audience, setAudience] = useState<Audience>('patient');
+  const [showExplain, setShowExplain] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const cases = useMemo(() => [...labCases, ...imported], [imported]);
+  const c = cases[Math.min(idx, cases.length - 1)];
   const evaluation = useMemo(() => evaluate(c.report, c.history), [c]);
+  const explained = useMemo(() => {
+    // Demo mode: rule-based stand-in, run through the SAME guardrails the real AI output must pass.
+    // Live mode will call supabase/functions/ai-explain instead.
+    const input = buildExplainInput(c.report, evaluation, audience);
+    return checkExplanation(demoExplain(input), input);
+  }, [c, evaluation, audience]);
+
+  async function onCsv(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const { reports, errors } = parseLabCsv(await file.text());
+    setCsvErrors(errors);
+    const next = reports.map((r) => ({ title: `CSV ${r.id}`, story: `Imported from ${file.name}.`, report: r, history: [] }));
+    setImported(next);
+    if (next.length) { setIdx(labCases.length); setShowExplain(false); }
+    e.target.value = '';
+  }
   const ui = DECISION_UI[evaluation.decision];
   const flagsFor = (a: string) => evaluation.flags.filter((f) => f.analyte === a);
 
@@ -27,12 +51,26 @@ export function ProLabReview() {
       <PageHeader
         title="Lab review (Layer 1 rules engine)"
         subtitle="Deterministic, versioned rules. No AI: every flag names the rule that fired and the numbers behind it."
-        action={<Badge tone="blue">Ruleset {RULESET_VERSION}</Badge>}
+        action={
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone="blue">Ruleset {RULESET_VERSION}</Badge>
+            <a href="/sample-lab-results.csv" download className="flex items-center gap-2 rounded-xl border border-slate-200 bg-surface px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"><Download className="h-4 w-4" /> Sample CSV</a>
+            <button onClick={() => fileRef.current?.click()} className="flex items-center gap-2 rounded-xl bg-medical-600 px-3 py-2 text-sm font-semibold text-white hover:bg-medical-700"><Upload className="h-4 w-4" /> Import CSV</button>
+            <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" onChange={onCsv} aria-label="Import lab results CSV" />
+          </div>
+        }
       />
 
+      {csvErrors.length > 0 && (
+        <div role="alert" className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+          <p className="mb-1 font-semibold">{csvErrors.length} row(s) skipped:</p>
+          <ul className="list-disc pl-5">{csvErrors.slice(0, 8).map((er) => <li key={er.line}>Line {er.line}: {er.message}</li>)}</ul>
+        </div>
+      )}
+
       <div className="mb-6 flex flex-wrap gap-2" role="tablist" aria-label="Sample reports">
-        {labCases.map((x, i) => (
-          <button key={x.report.id} role="tab" aria-selected={i === idx} onClick={() => setIdx(i)} className={`rounded-full px-4 py-2 text-sm font-semibold ${i === idx ? 'bg-medical-600 text-white' : 'border border-slate-200 bg-surface text-slate-600 hover:bg-slate-50'}`}>
+        {cases.map((x, i) => (
+          <button key={x.report.id} role="tab" aria-selected={i === idx} onClick={() => { setIdx(i); setShowExplain(false); }} className={`rounded-full px-4 py-2 text-sm font-semibold ${i === idx ? 'bg-medical-600 text-white' : 'border border-slate-200 bg-surface text-slate-600 hover:bg-slate-50'}`}>
             {x.title}
           </button>
         ))}
@@ -105,6 +143,36 @@ export function ProLabReview() {
           </ul>
         </Card>
       </div>
+      <Card className="mt-6">
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+          <div>
+            <h2 className="flex items-center gap-2 font-bold text-slate-900"><Sparkles className="h-4 w-4 text-medical-600" /> Explain this report (Layer 2)</h2>
+            <p className="text-xs text-slate-500">The AI explains the flags; it can never change the decision. Demo mode uses a rule-based stand-in that passes the same safety checks.</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <div role="tablist" aria-label="Audience" className="inline-grid grid-cols-2 rounded-xl bg-slate-200 p-1">
+              {(['patient', 'clinician'] as const).map((a) => (
+                <button key={a} role="tab" aria-selected={audience === a} onClick={() => setAudience(a)} className={`rounded-lg px-3 py-1.5 text-xs font-semibold capitalize ${audience === a ? 'bg-surface text-medical-600 shadow-sm' : 'text-slate-500'}`}>{a}</button>
+              ))}
+            </div>
+            <button onClick={() => setShowExplain(true)} className="rounded-xl bg-medical-600 px-4 py-2 text-sm font-semibold text-white hover:bg-medical-700">Explain</button>
+          </div>
+        </div>
+        {showExplain && (explained.ok && explained.explanation ? (
+          <div className={`mt-5 rounded-2xl border p-5 ${explained.explanation.urgent ? 'border-red-200 bg-red-50' : 'border-slate-100 bg-slate-50'}`}>
+            <p className={`font-bold ${explained.explanation.urgent ? 'text-red-700' : 'text-slate-900'}`}>{explained.explanation.headline}</p>
+            <p className="mt-2 text-sm text-slate-700">{explained.explanation.summary}</p>
+            {explained.explanation.items.length > 0 && (
+              <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-slate-700">{explained.explanation.items.map((i) => <li key={i.ruleId}>{i.explanation}</li>)}</ul>
+            )}
+            <p className="mt-3 text-sm font-semibold text-slate-900">Next: {explained.explanation.nextSteps.join(' ')}</p>
+            <p className="mt-3 font-mono text-[11px] text-slate-400">sources: {explained.explanation.sources.join(', ')} · passed safety checks</p>
+          </div>
+        ) : (
+          <p role="alert" className="mt-5 text-sm text-red-600">Explanation withheld: {explained.problems.join('; ')}</p>
+        ))}
+      </Card>
+
       <p className="mt-6 text-xs text-slate-500">Reference values are illustrative adult ranges. A lab's pathologist must validate every range, limit and analyser index before real use.</p>
     </>
   );

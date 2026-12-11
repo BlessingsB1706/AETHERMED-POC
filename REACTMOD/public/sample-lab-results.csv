@@ -1,0 +1,13 @@
+report_id,patient_ref,sex,age_years,analyte,value,unit,collected_at,hemolysis_index,lipemia_index,clotted,hours_to_processing,duffy_null,on_anticoagulant
+CSV-2001,P-9001,F,29,NA,138,mmol/L,2026-12-10T08:00:00Z,8,,,1,,
+CSV-2001,P-9001,F,29,K,4.0,mmol/L,2026-12-10T08:00:00Z,8,,,1,,
+CSV-2001,P-9001,F,29,GLU,4.9,mmol/L,2026-12-10T08:00:00Z,8,,,1,,
+CSV-2002,P-9002,M,67,K,6.4,mmol/L,2026-12-10T09:15:00Z,95,,,1,,
+CSV-2002,P-9002,M,67,CREA,132,µmol/L,2026-12-10T09:15:00Z,95,,,1,,
+CSV-2003,P-9003,M,41,GLU,1.9,mmol/L,2026-12-10T10:30:00Z,5,,,1,,
+CSV-2003,P-9003,M,41,HB,13.9,g/dL,2026-12-10T10:30:00Z,5,,,1,,
+CSV-2004,P-9004,F,24,ANC,1350,/µL,2026-12-10T11:00:00Z,,,,,true,
+CSV-2004,P-9004,F,24,WBC,4100,/µL,2026-12-10T11:00:00Z,,,,,true,
+CSV-2005,P-9005,F,58,INR,2.6,,2026-12-10T12:00:00Z,,,,,,true
+CSV-2005,P-9005,F,58,GLU,90,mg/dL,2026-12-10T12:00:00Z,,,,5,,true
+CSV-2006,P-9006,X,30,K,4.1,mmol/L,2026-12-10T12:30:00Z,,,,,,

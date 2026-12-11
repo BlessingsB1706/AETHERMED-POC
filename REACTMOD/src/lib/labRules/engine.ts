@@ -1,6 +1,6 @@
-import { ADULT_MIN_AGE, ANALYTES, ANC_DUFFY_NULL, QUALITY, RULESET_VERSION, referenceRangeFor } from './ruleset';
-import type { Analyte, Decision, Evaluation, Flag, LabReport, LabResult } from './types';
-import { toCanonical } from './units';
+import { ADULT_MIN_AGE, ANALYTES, ANC_DUFFY_NULL, QUALITY, RULESET_VERSION, referenceRangeFor } from './ruleset.ts';
+import type { Analyte, Decision, Evaluation, Flag, LabReport, LabResult } from './types.ts';
+import { toCanonical } from './units.ts';
 
 const PRIORITY: Decision[] = ['auto-verify', 'needs-review', 'recollect', 'critical-call'];
 const worst = (a: Decision, b: Decision) => (PRIORITY.indexOf(b) > PRIORITY.indexOf(a) ? b : a);
