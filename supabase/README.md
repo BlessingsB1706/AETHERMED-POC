@@ -7,13 +7,14 @@ Everything here is ready, and tested locally, but **not deployed**. Run it when 
 | `migrations/20261211000100_core_schema.sql` | Tables: profiles, labs, members, patients (pseudonymous), reports, results, evaluations, reviews, AI explanations, audit log, admin invitations |
 | `migrations/20261211000200_functions_triggers.sql` | Profile on sign-up, "no self-promotion" guard, append-only enforcement, audit triggers |
 | `migrations/20261211000300_rls_policies.sql` | Row-level security: labs only see their own data; only the server writes decisions |
+| `migrations/20261217000100_review_rules_atomic_import.sql` | Atomic `import_lab_report()`, review sign-off rules enforced in the database, `review_queue` view |
 | `seed.sql` | A demo lab (local development only) |
 | `functions/evaluate-report` | Runs the Layer 1 rules engine on imported results and stores the decision |
 | `functions/ai-explain` | Layer 2: explains a stored decision in plain language (never changes it) |
 | `functions/_shared` | **Generated** copies of `REACTMOD/src/lib/labRules` and `aiExplain` (`npm run sync:shared`) |
 
 How it was tested here:
-- `REACTMOD/tests/migrations.test.ts` runs all migrations in real Postgres (PGlite) and checks the security rules (7 tests);
+- `REACTMOD/tests/migrations.test.ts` runs all migrations in real Postgres (PGlite) and checks the security, atomic-import and sign-off rules (13 tests);
 - both functions type-check with Deno and boot correctly.
 
 ---
@@ -30,8 +31,9 @@ How it was tested here:
 1. `supabase/migrations/20261211000100_core_schema.sql`
 2. `supabase/migrations/20261211000200_functions_triggers.sql`
 3. `supabase/migrations/20261211000300_rls_policies.sql`
+4. `supabase/migrations/20261217000100_review_rules_atomic_import.sql`
 
-Each should end with "Success. No rows returned".
+All four should end with "Success. No rows returned".
 
 **Way B: CLI (needed for step 4 anyway).** From the repo root:
 
@@ -121,6 +123,8 @@ curl -s "https://YOUR_PROJECT_REF.supabase.co/functions/v1/ai-explain" -H "Autho
 
 - **No patient names, phone numbers or addresses in this database.** Only the lab's own pseudonymous `patient_ref`.
 - **Decisions are written only by `evaluate-report`** (server key) and can never be edited or deleted, by anyone. A correction is a new evaluation or a review action.
+- **Imports are atomic:** `import_lab_report()` stores patient, report and results in one transaction. If a request dies before the decision is stored, re-sending the same report re-evaluates it from the stored results.
+- **Sign-off rules live in the database** (`enforce_review_rules`): a `recollect` result can never be released; a `critical-call` result can only be released after a documented clinician call with read-back; releasing a reviewed result needs a note; a released or recollected report accepts only comments. The app uses the same rules (`REACTMOD/src/lib/labRules/review.ts`), so it never offers an action the database would refuse.
 - **The AI never sets a decision.** `ai-explain` returns the decision from the database. Outputs that fail `checkExplanation()` (missing flags, a critical result not marked urgent, diagnosis claims, medication advice) are stored for audit and **not shown**.
 - **Never pass the service-role key to the browser.**
 - **Editing the rules engine or AI contract:** edit in `REACTMOD/src/lib/...`, run `npm run sync:shared`, then redeploy both functions.
@@ -128,5 +132,4 @@ curl -s "https://YOUR_PROJECT_REF.supabase.co/functions/v1/ai-explain" -H "Autho
 ## Known gaps (next steps)
 
 - **The app doesn't use Supabase yet.** It's still on demo login and mock data. Next: swap `signInDemo` for Supabase Auth, and point Lab review at these functions with `VITE_DEMO_MODE=false`.
-- **A report is not saved in one atomic step.** If a request fails midway, a report can be stored without its evaluation; re-importing shows "already imported". Planned fix: move the write into one Postgres function (transaction).
 - **Invitations:** the email + token flow needs a small function using Supabase Auth's `inviteUserByEmail`. The table and policies are ready.

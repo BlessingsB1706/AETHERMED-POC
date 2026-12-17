@@ -154,6 +154,8 @@ Lab review is mostly fixed rules, so we write them as **versioned, tested code**
 
 **Status:** the server side is built: database migrations, the `evaluate-report` function and CSV import (try **Lab review → Import CSV** with the sample file). Steps to run it are in [`supabase/README.md`](./supabase/README.md).
 
+**Review & sign-off (built):** on Lab review, a reviewer can release, hold or request recollection, and must document the clinician call (who, when, read-back) before a critical result can be released. The rules are enforced in both the app and the database, and every action is permanent in the audit trail.
+
 **Path to production:**
 - **Server-side:** run `evaluate()` on the server for every incoming result. The browser copy is for the demo. The function is pure TypeScript, so the same file runs in a Supabase Edge Function or Node.
 - **Storage:** save each evaluation (decision, flags, ruleset version, reviewer action) in an append-only audit table.

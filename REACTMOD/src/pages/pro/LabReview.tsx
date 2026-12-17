@@ -1,9 +1,11 @@
 import { AlertTriangle, CheckCircle2, Download, FlaskConical, Info, PhoneCall, RotateCcw, Search, Sparkles, Upload } from 'lucide-react';
 import { useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { ReviewPanel } from '../../components/ReviewPanel';
 import { Badge, Card, DemoBanner, PageHeader } from '../../components/ui';
+import { useAuth } from '../../lib/auth';
 import { labCases, type LabCase } from '../../data/mock';
 import { buildExplainInput, checkExplanation, demoExplain, type Audience } from '../../lib/aiExplain/contract';
-import { ANALYTES, evaluate, parseLabCsv, referenceRangeFor, RULESET_VERSION, type CsvError, type Decision, type Flag } from '../../lib/labRules';
+import { ANALYTES, evaluate, parseLabCsv, referenceRangeFor, RULESET_VERSION, type CsvError, type Decision, type Flag, type ReviewEntry } from '../../lib/labRules';
 
 const DECISION_UI: Record<Decision, { label: string; text: string; cls: string; icon: typeof CheckCircle2 }> = {
   'auto-verify': { label: 'Auto-verify', text: 'All rules passed. Safe to release without manual review.', cls: 'border-emerald-200 bg-emerald-50 text-emerald-700', icon: CheckCircle2 },
@@ -21,6 +23,8 @@ export function ProLabReview() {
   const [csvErrors, setCsvErrors] = useState<CsvError[]>([]);
   const [audience, setAudience] = useState<Audience>('patient');
   const [showExplain, setShowExplain] = useState(false);
+  const [reviews, setReviews] = useState<Record<string, ReviewEntry[]>>({});
+  const { user } = useAuth();
   const fileRef = useRef<HTMLInputElement>(null);
   const cases = useMemo(() => [...labCases, ...imported], [imported]);
   const c = cases[Math.min(idx, cases.length - 1)];
@@ -143,6 +147,14 @@ export function ProLabReview() {
           </ul>
         </Card>
       </div>
+      <ReviewPanel
+        key={c.report.id}
+        decision={evaluation.decision}
+        history={reviews[c.report.id] ?? []}
+        reviewer={user?.name ?? 'Reviewer'}
+        onAdd={(e) => setReviews((r) => ({ ...r, [c.report.id]: [...(r[c.report.id] ?? []), e] }))}
+      />
+
       <Card className="mt-6">
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <div>

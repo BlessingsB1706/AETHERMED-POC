@@ -102,9 +102,10 @@ describe('supabase migrations', () => {
 
   it('a clinician call must be documented, and reviews are recorded as the reviewer', async () => {
     const [e] = await as<{ id: string }>('service', `select id from public.evaluations limit 1`);
-    await expect(as(PRO, `insert into public.review_actions (evaluation_id, reviewer_id, action) values ($1, $2, 'clinician_called')`, [e.id, PRO])).rejects.toThrow(/call_needs_details/);
+    await expect(as(PRO, `insert into public.review_actions (evaluation_id, reviewer_id, action) values ($1, $2, 'clinician_called')`, [e.id, PRO])).rejects.toThrow(/read-back|call_needs_details/);
     await as(PRO, `insert into public.review_actions (evaluation_id, reviewer_id, action, call_details) values ($1, $2, 'clinician_called', '{"called":"Dr X","read_back":true}')`, [e.id, PRO]);
-    await expect(as(PRO, `insert into public.review_actions (evaluation_id, reviewer_id, action) values ($1, $2, 'released')`, [e.id, ADMIN])).rejects.toThrow(/row-level security/);
+    // releasing in someone else's name (with a valid note) must be stopped by row-level security
+    await expect(as(PRO, `insert into public.review_actions (evaluation_id, reviewer_id, action, note) values ($1, $2, 'released', 'ok')`, [e.id, ADMIN])).rejects.toThrow(/row-level security/);
   });
 
   it('admins manage invitations; others cannot', async () => {
@@ -112,5 +113,71 @@ describe('supabase migrations', () => {
     await expect(as(PRO, `insert into public.admin_invitations (email, full_name, invited_by, token_hash) values ('x@example.org', 'X', $1, 'h')`, [PRO])).rejects.toThrow(/row-level security/);
     await as(ADMIN, `update public.admin_invitations set revoked_at = now() where id = $1`, [inv.id]);
     expect(await as(PRO, `select * from public.admin_invitations`)).toHaveLength(0);
+  });
+
+  describe('atomic import (import_lab_report)', () => {
+    const report = (id: string, results: object[]) => JSON.stringify({
+      id, patient: { id: 'P-ATOM', sex: 'M', ageYears: 50, onAnticoagulant: true }, sample: { hemolysisIndex: 12 }, results,
+    });
+    const K = { analyte: 'K', value: 4.4, unit: 'mmol/L', collectedAt: '2026-12-17T08:00:00Z' };
+
+    it('creates patient, report and results together, and is idempotent', async () => {
+      const [a] = await as<{ r: { created: boolean; report_id: string } }>(PRO, `select public.import_lab_report($1, $2::jsonb) as r`, [LAB, report('R-ATOM-1', [K])]);
+      expect(a.r.created).toBe(true);
+      const [b] = await as<{ r: { created: boolean; report_id: string } }>(PRO, `select public.import_lab_report($1, $2::jsonb) as r`, [LAB, report('R-ATOM-1', [K])]);
+      expect(b.r).toMatchObject({ created: false, report_id: a.r.report_id });
+      const rows = await as<{ n: number }>(PRO, `select count(*)::int as n from public.lab_results where report_id = $1`, [a.r.report_id]);
+      expect(rows[0].n).toBe(1);
+    });
+
+    it('rolls back everything when one result is invalid', async () => {
+      const bad = { ...K, analyte: 'XYZ' };
+      await expect(as(PRO, `select public.import_lab_report($1, $2::jsonb)`, [LAB, report('R-ATOM-2', [K, bad])])).rejects.toThrow(/lab_results_analyte_check/);
+      expect(await as(PRO, `select id from public.lab_reports where external_report_id = 'R-ATOM-2'`)).toHaveLength(0);
+    });
+
+    it('still respects lab membership', async () => {
+      await expect(as(OUTSIDER, `select public.import_lab_report($1, $2::jsonb)`, [LAB, report('R-ATOM-3', [K])])).rejects.toThrow(/row-level security/);
+      await expect(as('anon', `select public.import_lab_report($1, $2::jsonb)`, [LAB, report('R-ATOM-4', [K])])).rejects.toThrow(/permission denied/);
+    });
+  });
+
+  describe('review sign-off rules (enforce_review_rules)', () => {
+    const newEvaluation = async (decision: string) => {
+      const [r] = await as<{ r: { report_id: string } }>(PRO, `select public.import_lab_report($1, $2::jsonb) as r`, [LAB, JSON.stringify({
+        id: `R-REV-${decision}-${Math.random().toString(36).slice(2, 7)}`, patient: { id: 'P-REV', sex: 'F', ageYears: 40 }, sample: {},
+        results: [{ analyte: 'NA', value: 140, unit: 'mmol/L', collectedAt: '2026-12-17T08:00:00Z' }],
+      })]);
+      const [e] = await as<{ id: string }>('service', `insert into public.evaluations (report_id, ruleset_version, decision) values ($1, 't', $2) returning id`, [r.r.report_id, decision]);
+      return e.id;
+    };
+    const review = (ev: string, action: string, note = '', details: object | null = null) =>
+      as(PRO, `insert into public.review_actions (evaluation_id, reviewer_id, action, note, call_details) values ($1, $2, $3, $4, $5)`, [ev, PRO, action, note, details && JSON.stringify(details)]);
+
+    it('a critical result cannot be released before a documented call with read-back', async () => {
+      const ev = await newEvaluation('critical-call');
+      await expect(review(ev, 'released', 'ok')).rejects.toThrow(/document the clinician call/);
+      await expect(review(ev, 'clinician_called', '', { called: 'Dr B', read_back: false })).rejects.toThrow(/read-back/);
+      await review(ev, 'clinician_called', '', { called: 'Dr B', at: '2026-12-17T09:00:00Z', read_back: true });
+      await expect(review(ev, 'released', '')).rejects.toThrow(/review note/);
+      await review(ev, 'released', 'Discussed with Dr B');
+      await expect(review(ev, 'held')).rejects.toThrow(/already released/);
+      await review(ev, 'comment', 'Patient informed by ward.');
+      const [q] = await as<{ review_status: string }>(PRO, `select review_status from public.review_queue where evaluation_id = $1`, [ev]);
+      expect(q.review_status).toBe('released');
+    });
+
+    it('a recollect result can never be released', async () => {
+      const ev = await newEvaluation('recollect');
+      await expect(review(ev, 'released', 'x')).rejects.toThrow(/cannot be released/);
+      await review(ev, 'recollect_requested', 'New sample requested');
+      const [q] = await as<{ review_status: string }>(PRO, `select review_status from public.review_queue where evaluation_id = $1`, [ev]);
+      expect(q.review_status).toBe('recollect_requested');
+    });
+
+    it('the review queue only shows the caller\'s lab', async () => {
+      expect((await as<{ lab_id: string }>(PRO, `select lab_id from public.review_queue`)).every((r) => r.lab_id === LAB)).toBe(true);
+      expect(await as(OUTSIDER, `select * from public.review_queue`)).toHaveLength(0);
+    });
   });
 });
