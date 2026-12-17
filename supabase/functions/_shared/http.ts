@@ -1,4 +1,4 @@
-import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.120.0';
 
 /** Set ALLOWED_ORIGIN (e.g. https://aethermed-xi.vercel.app) as a function secret in production. */
 export const corsHeaders: Record<string, string> = {

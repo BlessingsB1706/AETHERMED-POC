@@ -9,9 +9,12 @@
     "preview": "vite preview",
     "typecheck": "tsc -b",
     "test": "vitest run",
-    "sync:shared": "node scripts/sync-shared.mjs"
+    "sync:shared": "node scripts/sync-shared.mjs",
+    "eval:check": "node evals/run.ts --mode oracle && node evals/run.ts --mode null && node evals/run.ts --mode constant",
+    "eval:ai": "node evals/run.ts --mode live --reps 3"
   },
   "dependencies": {
+    "@supabase/supabase-js": "2.120.0",
     "chart.js": "^4.6.1",
     "lucide-react": "^1.78.0",
     "react": "^19.3.1",
@@ -20,6 +23,7 @@
     "react-router-dom": "^7.18.6"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "1.18.0",
     "@electric-sql/pglite": "^0.6.3",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^22.20.8",

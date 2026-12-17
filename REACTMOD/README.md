@@ -121,6 +121,36 @@ A signed-out visitor is sent to `/login`. A signed-in user on the wrong portal i
   - **Admin team** list with revoke/remove, plus profile, password change with validation, 2FA, data masking, and maintenance mode with a confirmation step.
 - **Server health** (`/admin/health`): overall status banner, CPU/memory/disk/network gauges, requests per minute, error rate, p95 latency, live CPU and latency charts (3 s polling, pausable), per-service status/latency/30-day uptime, and an incident timeline. Simulated in demo mode; with `VITE_DEMO_MODE=false` it calls `GET {VITE_API_URL}/health` (shape: `HealthSnapshot` in `lib/health.ts`), which must require an admin session server-side.
 
+## Demo vs production mode
+
+| `VITE_DEMO_MODE` | Supabase vars | Result |
+|---|---|---|
+| unset or `true` | ignored | **Demo / POC**: role picker, sample data, no network calls |
+| `false` | both set | **Production**: real auth, live lab data, live admin (see `GO-LIVE.md`) |
+| `false` | missing | "Setup incomplete" screen naming the missing variables |
+
+Key files:
+- `src/lib/config.ts`: decides the mode;
+- `src/lib/auth.tsx`: demo plus Supabase auth;
+- `src/lib/labApi.ts`: one interface with demo and live implementations;
+- `src/pages/admin/LiveAdmin.tsx`: verification, labs and members;
+- `src/components/ModeGates.tsx`: hides demo-only pages in production.
+
+## AI eval set (`evals/`)
+
+48 hand-written cases (24 scenarios × patient/clinician) graded deterministically: the production guardrails, per-flag "must mention" rules, valid sources, patient-safe language, and calm wording on normal reports.
+
+| Command | What it does | Cost |
+|---|---|---|
+| `npm test` | Checks the eval itself: cases still match the engine, the stand-in passes 100%, empty output fails 100% | free |
+| `npm run eval:check` | Runs the oracle, null and "always calm" baselines and writes reports | free |
+| `ANTHROPIC_API_KEY=... npm run eval:ai` | Runs the real model, 3 reps per case, with **exactly** the production request | ~144 API calls |
+
+Results go to `evals/results/<time>-<mode>/` (git-ignored):
+- `summary.md`;
+- `results.jsonl`;
+- `errors.jsonl`: API and harness failures, never scored as wrong answers.
+
 ## Lab rules engine (Layer 1)
 
 `src/lib/labRules/` is a pure TypeScript engine (no React, no network), so the same code can run on the server:

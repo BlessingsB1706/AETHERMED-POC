@@ -180,4 +180,32 @@ describe('supabase migrations', () => {
       expect(await as(OUTSIDER, `select * from public.review_queue`)).toHaveLength(0);
     });
   });
+
+  describe('admin management', () => {
+    it('lab colleagues can see each other\'s names, outsiders cannot', async () => {
+      const COLLEAGUE = '10000000-0000-0000-0000-000000000005';
+      await signUp(COLLEAGUE, { full_name: 'Col League' });
+      await db.exec(`insert into public.lab_members (lab_id, user_id) values ('${LAB}', '${COLLEAGUE}')`);
+      expect(await as<{ full_name: string }>(PRO, `select full_name from public.profiles where id = $1`, [COLLEAGUE])).toEqual([{ full_name: 'Col League' }]);
+      expect(await as(OUTSIDER, `select full_name from public.profiles where id = $1`, [COLLEAGUE])).toHaveLength(0);
+    });
+
+    it('profiles carry the sign-up email, and users cannot change it', async () => {
+      const [w] = await as<{ email: string }>(WANNABE, `select email from public.profiles where id = $1`, [WANNABE]);
+      expect(w.email).toMatch(/@example\.org$/);
+      await expect(as(WANNABE, `update public.profiles set email = 'x@evil.test' where id = $1`, [WANNABE])).rejects.toThrow(/Only an admin/);
+    });
+
+    it('admins create labs, add members and verify professionals; others cannot', async () => {
+      const [lab] = await as<{ id: string }>(ADMIN, `insert into public.labs (name) values ('Lab C') returning id`);
+      await expect(as(PRO, `insert into public.labs (name) values ('Rogue lab')`)).rejects.toThrow(/row-level security/);
+      await as(ADMIN, `update public.profiles set role = 'professional', verification = 'verified' where id = $1`, [WANNABE]);
+      await as(ADMIN, `insert into public.lab_members (lab_id, user_id) values ($1, $2)`, [lab.id, WANNABE]);
+      await expect(as(PRO, `insert into public.lab_members (lab_id, user_id) values ($1, $2)`, [lab.id, PRO])).rejects.toThrow(/row-level security/);
+      const mine = await as<{ name: string }>(WANNABE, `select name from public.my_labs()`);
+      expect(mine.map((m) => m.name)).toEqual(['Lab C']);
+      await as(ADMIN, `delete from public.lab_members where lab_id = $1 and user_id = $2`, [lab.id, WANNABE]);
+      expect(await as(WANNABE, `select * from public.my_labs()`)).toHaveLength(0);
+    });
+  });
 });

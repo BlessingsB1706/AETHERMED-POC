@@ -31,3 +31,5 @@ Instructions for Claude Code sessions working in this repository.
 - No unverified medical, accuracy or compliance claims in the UI.
 - Any change to `REACTMOD/src/lib/labRules/ruleset.ts` must bump `RULESET_VERSION`, add a changelog line, and add or update a test in `engine.test.ts`.
 - AI (Layer 2/3) explains or assists; it never sets the lab decision. Never send names, IDs or contact details to an AI provider.
+- The AI request is built ONLY by `buildExplainRequest()` in `REACTMOD/src/lib/aiExplain/contract.ts` (used by both `ai-explain` and `evals/run.ts`). Any change to the prompt, library, schema or request must bump `PROMPT_VERSION`; `npm test` runs the eval self-checks, and `npm run eval:ai` (needs a key, costs money) must be run and reviewed before deploying the change.
+- Two modes: demo (default, the POC) must keep working with no network calls; production (`VITE_DEMO_MODE=false`) shows only pages backed by real data. See `GO-LIVE.md`.

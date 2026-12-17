@@ -56,4 +56,9 @@ export const httpAiClient: AiClient = {
   },
 };
 
-export const aiClient: AiClient = import.meta.env.VITE_DEMO_MODE === 'false' ? httpAiClient : mockAiClient;
+/**
+ * The public chat stays on canned answers in both modes until a server-side chat endpoint exists
+ * (the lab explanation feature uses its own server function, supabase/functions/ai-explain).
+ * Switch to httpAiClient once /ai/chat is deployed.
+ */
+export const aiClient: AiClient = mockAiClient;

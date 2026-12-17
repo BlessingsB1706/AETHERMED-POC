@@ -25,7 +25,7 @@ const nowLocal = () => {
  * Review & sign-off. Uses the shared rules in lib/labRules/review.ts, which the database also
  * enforces (trigger enforce_review_rules), so the UI never offers an action the server would reject.
  */
-export function ReviewPanel(props: { decision: Decision; history: ReviewEntry[]; reviewer: string; onAdd: (e: ReviewEntry) => void }) {
+export function ReviewPanel(props: { decision: Decision; history: ReviewEntry[]; reviewer: string; onAdd: (e: ReviewEntry) => Promise<string | null> }) {
   const { decision, history, reviewer, onAdd } = props;
   const [action, setAction] = useState<ReviewAction | null>(null);
   const [note, setNote] = useState('');
@@ -33,6 +33,7 @@ export function ReviewPanel(props: { decision: Decision; history: ReviewEntry[];
   const [calledAt, setCalledAt] = useState(nowLocal);
   const [readBack, setReadBack] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const status = reviewStatus(history);
   const actions = availableActions(decision, history);
@@ -43,7 +44,7 @@ export function ReviewPanel(props: { decision: Decision; history: ReviewEntry[];
     if (a === 'clinician_called') { setCalledAt(nowLocal()); setReadBack(false); }
   }
 
-  function submit(e: FormEvent) {
+  async function submit(e: FormEvent) {
     e.preventDefault();
     if (!action) return;
     const draft = {
@@ -52,8 +53,11 @@ export function ReviewPanel(props: { decision: Decision; history: ReviewEntry[];
     };
     const problem = validateReviewAction(decision, history, draft);
     if (problem) return setError(problem);
-    // TODO(live): insert into public.review_actions (reviewer_id = auth.uid(), call_details.read_back) via supabase-js.
-    onAdd({ ...draft, by: reviewer, at: new Date().toISOString() });
+    setSaving(true);
+    // Live mode: saved to review_actions, where the database trigger re-checks the same rules.
+    const saveError = await onAdd({ ...draft, by: reviewer, at: new Date().toISOString() });
+    setSaving(false);
+    if (saveError) return setError(saveError);
     setAction(null); setNote(''); setCalled(''); setError(null);
   }
 
@@ -100,7 +104,7 @@ export function ReviewPanel(props: { decision: Decision; history: ReviewEntry[];
           {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setAction(null)} className="rounded-xl border border-slate-200 bg-surface px-4 py-2 text-sm font-semibold">Cancel</button>
-            <button type="submit" className="rounded-xl bg-medical-600 px-4 py-2 text-sm font-semibold text-white hover:bg-medical-700">Save: {ACTION_LABEL[action]}</button>
+            <button type="submit" disabled={saving} className="rounded-xl bg-medical-600 px-4 py-2 text-sm font-semibold text-white hover:bg-medical-700 disabled:opacity-60">{saving ? 'Saving…' : `Save: ${ACTION_LABEL[action]}`}</button>
           </div>
         </form>
       )}

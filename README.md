@@ -1,5 +1,7 @@
 # AetherMed — Proof of Concept (v1)
 
+> **Production:** the same app runs in a production mode backed by Supabase. Follow **[GO-LIVE.md](./GO-LIVE.md)**. The current site stays the demo/POC.
+
 > **Where Medical Intelligence Meets the Future.**
 > One platform that links **patient care**, **clinician review** and **medical education** into a single AI-assisted loop.
 

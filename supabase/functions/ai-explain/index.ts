@@ -8,7 +8,7 @@
  * Secrets: ANTHROPIC_API_KEY (required). Optional: AI_MODEL (default claude-opus-5-5).
  */
 import Anthropic from 'npm:@anthropic-ai/sdk@1.18.0';
-import { buildExplainInput, checkExplanation, EXPLANATION_SCHEMA, LIBRARY_VERSION, PROMPT_VERSION, SYSTEM_PROMPT } from '../_shared/aiExplain/contract.ts';
+import { buildExplainInput, buildExplainRequest, checkExplanation, DEFAULT_MODEL, LIBRARY_VERSION, PROMPT_VERSION } from '../_shared/aiExplain/contract.ts';
 import type { Audience } from '../_shared/aiExplain/contract.ts';
 import type { Decision, Evaluation, Flag, LabReport, LabResult } from '../_shared/labRules/index.ts';
 import { corsHeaders, isUuid, json, requireUser } from '../_shared/http.ts';
@@ -60,21 +60,13 @@ Deno.serve(async (req) => {
   };
   const evaluation: Evaluation = { reportId: 'redacted', rulesetVersion: row.ruleset_version, decision: row.decision, flags: row.flags, normalized: row.normalized };
   const input = buildExplainInput(report, evaluation, audience as Audience);
-  const model = Deno.env.get('AI_MODEL') ?? 'claude-opus-5-5';
+  const model = Deno.env.get('AI_MODEL') ?? DEFAULT_MODEL;
 
   const client = new Anthropic({ apiKey });
   let response;
   try {
-    response = await client.beta.messages.create({
-      model,
-      max_tokens: 4000,
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
-      output_config: { effort: 'medium', format: { type: 'json_schema', schema: EXPLANATION_SCHEMA } },
-      // Stable system prompt + library first, cached; the per-report payload goes last.
-      system: [{ type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
-      messages: [{ role: 'user', content: `Explain this report for a ${input.audience}:\n${JSON.stringify(input)}` }],
-    });
+    // Same request the eval runner uses (REACTMOD/evals/run.ts).
+    response = await client.beta.messages.create(buildExplainRequest(input, model));
   } catch (err) {
     if (err instanceof Anthropic.RateLimitError) return json({ error: 'AI is busy, try again shortly' }, 429);
     if (err instanceof Anthropic.APIError) return json({ error: `AI service error (${err.status})` }, 502);

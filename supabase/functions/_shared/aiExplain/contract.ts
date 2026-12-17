@@ -118,6 +118,28 @@ Hard rules:
 Reference library:
 ${LIBRARY}`;
 
+// ---------------------------------------------------------------- the exact API request
+
+/** Default model for explanations. Override per deployment with the AI_MODEL secret. */
+export const DEFAULT_MODEL = 'claude-opus-5-5';
+
+/**
+ * The exact Messages API request used in production (supabase/functions/ai-explain) AND by the
+ * eval runner (evals/run.ts), so the eval measures what ships. Stable system prompt first (cached),
+ * per-report payload last. Server-side fallback handles a policy refusal on the primary model.
+ */
+export function buildExplainRequest(input: ExplainInput, model: string = DEFAULT_MODEL) {
+  return {
+    model,
+    max_tokens: 4000,
+    betas: ['server-side-fallback-2026-07-01'],
+    fallbacks: 'default' as const,
+    output_config: { effort: 'medium' as const, format: { type: 'json_schema' as const, schema: EXPLANATION_SCHEMA } },
+    system: [{ type: 'text' as const, text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' as const } }],
+    messages: [{ role: 'user' as const, content: `Explain this report for a ${input.audience}:\n${JSON.stringify(input)}` }],
+  };
+}
+
 // ---------------------------------------------------------------- input / checks
 
 /** Builds the de-identified payload. Patient and report identifiers are deliberately dropped. */
