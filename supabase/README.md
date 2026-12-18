@@ -11,13 +11,16 @@ Everything here is ready, and tested locally, but **not deployed**. Run it when 
 | `migrations/20261211000300_rls_policies.sql` | Row-level security: labs only see their own data; only the server writes decisions |
 | `migrations/20261217000100_review_rules_atomic_import.sql` | Atomic `import_lab_report()`, review sign-off rules enforced in the database, `review_queue` view |
 | `migrations/20261218000100_admin_management.sql` | Admins manage labs, members and verification from the app; emails on profiles; colleagues see each other's names |
+| `migrations/20261219000100_patient_portal_learning_monitoring.sql` | Patient link codes (hashed, single-use, 7 days, 5 tries/hour), patients see only RELEASED results, de-identified teaching cases, client error log, admin health stats |
 | `seed.sql` | A demo lab (local development only) |
 | `functions/evaluate-report` | Runs the Layer 1 rules engine on imported results and stores the decision |
-| `functions/ai-explain` | Layer 2: explains a stored decision in plain language (never changes it) |
+| `functions/ai-explain` | Layer 2: explains a stored decision in plain language (never changes it); patients get patient wording; 30 calls/user/hour |
+| `functions/invite-user` | Admin-only email invitations (Supabase Auth); invitee arrives verified, optionally in a lab; audited. Needs `SITE_URL` |
+| `functions/health` | Admin-only checks: database latency, auth, ruleset and prompt versions, AI key present, workload stats, latest app errors |
 | `functions/_shared` | **Generated** copies of `REACTMOD/src/lib/labRules` and `aiExplain` (`npm run sync:shared`) |
 
 How it was tested here:
-- `REACTMOD/tests/migrations.test.ts` runs all migrations in real Postgres (PGlite) and checks the security, atomic-import, sign-off and admin-management rules (18 tests);
+- `REACTMOD/tests/migrations.test.ts` runs all migrations in real Postgres (PGlite) and checks the security, atomic-import, sign-off, admin, patient-portal, learning and monitoring rules (23 tests);
 - both functions type-check with Deno and boot correctly.
 
 ---
@@ -36,8 +39,9 @@ How it was tested here:
 3. `supabase/migrations/20261211000300_rls_policies.sql`
 4. `supabase/migrations/20261217000100_review_rules_atomic_import.sql`
 5. `supabase/migrations/20261218000100_admin_management.sql`
+6. `supabase/migrations/20261219000100_patient_portal_learning_monitoring.sql`
 
-All five should end with "Success. No rows returned".
+All six should end with "Success. No rows returned".
 
 **Way B: CLI (needed for step 4 anyway).** From the repo root:
 
@@ -136,4 +140,3 @@ curl -s "https://YOUR_PROJECT_REF.supabase.co/functions/v1/ai-explain" -H "Autho
 ## Known gaps (next steps)
 
 - **Production mode is built** (`VITE_DEMO_MODE=false`): Supabase Auth, live Lab review, live admin. It was browser-tested against a local stand-in for the Supabase API, not yet against a real project; run the GO-LIVE smoke steps on first deploy.
-- **Invitations:** the email + token flow needs a small function using Supabase Auth's `inviteUserByEmail`. The table and policies are ready.

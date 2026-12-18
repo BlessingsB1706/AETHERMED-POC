@@ -1,11 +1,13 @@
-import { AlertTriangle, CheckCircle2, Download, FlaskConical, Info, Loader2, PhoneCall, RefreshCw, RotateCcw, Search, Sparkles, Upload } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Download, FlaskConical, GraduationCap, Info, KeyRound, Loader2, PhoneCall, RefreshCw, RotateCcw, Search, Sparkles, Upload } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { Modal } from '../../components/Modal';
 import { ReviewPanel } from '../../components/ReviewPanel';
 import { Badge, Card, DemoBanner, PageHeader } from '../../components/ui';
 import type { Audience, CheckResult } from '../../lib/aiExplain/contract';
 import { useAuth } from '../../lib/auth';
 import { labApi, type Lab, type LabItem } from '../../lib/labApi';
-import { ANALYTES, referenceRangeFor, RULESET_VERSION, type Decision, type Flag, type ReviewEntry } from '../../lib/labRules';
+import { ANALYTES, referenceRangeFor, reviewStatus, RULESET_VERSION, type Decision, type Flag, type ReviewEntry } from '../../lib/labRules';
 
 const DECISION_UI: Record<Decision, { label: string; text: string; cls: string; icon: typeof CheckCircle2 }> = {
   'auto-verify': { label: 'Auto-verify', text: 'All rules passed. Safe to release without manual review.', cls: 'border-emerald-200 bg-emerald-50 text-emerald-700', icon: CheckCircle2 },
@@ -32,6 +34,11 @@ export function ProLabReview() {
   const [explained, setExplained] = useState<CheckResult | null>(null);
   const [explaining, setExplaining] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [params] = useSearchParams();
+  const wanted = params.get('item');
+  const [patientCode, setPatientCode] = useState<{ code?: string; error?: string } | null>(null);
+  const [teachTitle, setTeachTitle] = useState('');
+  const [teachMsg, setTeachMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
     labApi.listLabs()
@@ -53,7 +60,7 @@ export function ProLabReview() {
     }
   }, [labId]);
 
-  useEffect(() => { void reload(); }, [reload]);
+  useEffect(() => { void reload(wanted); }, [reload, wanted]);
 
   const c = items.find((i) => i.key === selected) ?? null;
   const evaluation = c?.evaluation;
@@ -87,7 +94,16 @@ export function ProLabReview() {
     setExplaining(false);
   }
 
-  const select = (key: string) => { setSelected(key); setExplained(null); };
+  const select = (key: string) => { setSelected(key); setExplained(null); setTeachMsg(null); setTeachTitle(''); };
+
+  async function makePatientCode() {
+    if (c) setPatientCode(await labApi.createPatientCode(c));
+  }
+  async function shareForTeaching() {
+    if (!c || teachTitle.trim().length < 3) return setTeachMsg({ ok: false, text: 'Give the case a short title (at least 3 characters).' });
+    const err = await labApi.publishTeachingCase(c, teachTitle.trim());
+    setTeachMsg(err ? { ok: false, text: err } : { ok: true, text: 'Shared to the Learning Hub (de-identified: age band, sex, values and flags only).' });
+  }
 
   return (
     <>
@@ -222,6 +238,34 @@ export function ProLabReview() {
           <ReviewPanel key={c.key} decision={evaluation.decision} history={c.reviews} reviewer={user?.name ?? 'Reviewer'} onAdd={addReview} />
 
           <Card className="mt-6">
+            <div className="grid gap-6 md:grid-cols-2">
+              <div>
+                <h2 className="flex items-center gap-2 font-bold text-slate-900"><KeyRound className="h-4 w-4 text-medical-600" /> Patient access</h2>
+                <p className="mb-3 text-xs text-slate-500">Create a single-use code (valid 7 days) to print on the lab slip. The patient sees this report only after it is released.</p>
+                <button onClick={() => void makePatientCode()} className="rounded-xl border border-slate-200 bg-surface px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Create patient access code</button>
+              </div>
+              <div>
+                <h2 className="flex items-center gap-2 font-bold text-slate-900"><GraduationCap className="h-4 w-4 text-medical-600" /> Share to Learning Hub</h2>
+                <p className="mb-3 text-xs text-slate-500">{reviewStatus(c.reviews) === 'released' ? 'Shares a de-identified copy (age band, sex, values, flags) for students.' : 'Available once the report is released.'}</p>
+                <div className="flex gap-2">
+                  <input aria-label="Teaching case title" value={teachTitle} onChange={(e) => setTeachTitle(e.target.value)} disabled={reviewStatus(c.reviews) !== 'released'} placeholder="e.g. Critical potassium after stroke" className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-surface px-3 py-2 text-sm disabled:opacity-50" />
+                  <button onClick={() => void shareForTeaching()} disabled={reviewStatus(c.reviews) !== 'released'} className="rounded-xl bg-medical-600 px-4 py-2 text-sm font-semibold text-white hover:bg-medical-700 disabled:opacity-50">Share</button>
+                </div>
+                {teachMsg && <p role="status" className={`mt-2 text-sm ${teachMsg.ok ? 'text-emerald-600' : 'text-red-600'}`}>{teachMsg.text}</p>}
+              </div>
+            </div>
+          </Card>
+
+          <Modal open={patientCode !== null} onClose={() => setPatientCode(null)} title="Patient access code">
+            {patientCode?.code ? (
+              <div className="space-y-4 text-center">
+                <p className="font-mono text-3xl font-bold tracking-widest text-slate-900">{patientCode.code}</p>
+                <p className="text-sm text-slate-600">Give this to the patient (e.g. printed on the lab slip). They enter it once under <b>My results</b>. It works one time and expires in 7 days. It will not be shown again.</p>
+              </div>
+            ) : <p role="alert" className="text-sm text-red-600">{patientCode?.error}</p>}
+          </Modal>
+
+          <Card className="mt-6">
             <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
               <div>
                 <h2 className="flex items-center gap-2 font-bold text-slate-900"><Sparkles className="h-4 w-4 text-medical-600" /> Explain this report (Layer 2)</h2>
@@ -230,10 +274,10 @@ export function ProLabReview() {
                   {live ? 'Only de-identified data is sent. Outputs that fail the safety checks are not shown.' : 'Demo mode uses a rule-based stand-in that passes the same safety checks.'}
                 </p>
               </div>
-              <div className="flex items-center gap-2">
-                <div role="tablist" aria-label="Audience" className="inline-grid grid-cols-2 rounded-xl bg-slate-200 p-1">
+              <div className="flex shrink-0 items-center gap-2">
+                <div role="tablist" aria-label="Audience" className="inline-flex shrink-0 rounded-xl bg-slate-200 p-1">
                   {(['patient', 'clinician'] as const).map((a) => (
-                    <button key={a} role="tab" aria-selected={audience === a} onClick={() => setAudience(a)} className={`rounded-lg px-3 py-1.5 text-xs font-semibold capitalize ${audience === a ? 'bg-surface text-medical-600 shadow-sm' : 'text-slate-500'}`}>{a}</button>
+                    <button key={a} role="tab" aria-selected={audience === a} onClick={() => setAudience(a)} className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold capitalize ${audience === a ? 'bg-surface text-medical-600 shadow-sm' : 'text-slate-500'}`}>{a}</button>
                   ))}
                 </div>
                 <button onClick={() => void explain()} disabled={explaining} className="flex items-center gap-2 rounded-xl bg-medical-600 px-4 py-2 text-sm font-semibold text-white hover:bg-medical-700 disabled:opacity-60">

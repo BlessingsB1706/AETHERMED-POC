@@ -10,6 +10,8 @@ export interface NavItem {
   label: string;
   icon: LucideIcon;
   end?: boolean;
+  /** Show only to these roles (default: everyone in the portal). */
+  roles?: string[];
 }
 
 export interface NavGroup {
@@ -44,7 +46,7 @@ export function DashboardLayout({ nav, roleLabel }: { nav: NavGroup[]; roleLabel
           {nav.map((group) => (
             <div key={group.heading} className="mb-4">
               <p className="mb-2 px-4 text-xs font-bold uppercase tracking-wider text-slate-400">{group.heading}</p>
-              {group.items.map(({ to, label, icon: Icon, end }) => (
+              {group.items.filter((i) => !i.roles || (user && i.roles.includes(user.role))).map(({ to, label, icon: Icon, end }) => (
                 <NavLink
                   key={to}
                   to={to}

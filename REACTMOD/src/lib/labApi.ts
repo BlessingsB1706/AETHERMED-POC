@@ -9,8 +9,9 @@ import { FunctionsHttpError } from '@supabase/supabase-js';
 import { labCases } from '../data/mock';
 import { buildExplainInput, checkExplanation, demoExplain, type Audience, type CheckResult } from './aiExplain/contract';
 import { APP_MODE } from './config';
+import { ageBand, type TeachingCase } from './learning';
 import {
-  evaluate, parseLabCsv, validateReviewAction,
+  evaluate, parseLabCsv, reviewStatus, validateReviewAction,
   type Analyte, type Decision, type Evaluation, type Flag, type LabReport, type LabResult, type ReviewAction, type ReviewEntry,
 } from './labRules';
 import { supabase } from './supabase';
@@ -40,11 +41,23 @@ export interface LabApi {
   /** Returns an error message, or null when saved. */
   addReview(item: LabItem, entry: ReviewEntry, reviewerId: string): Promise<string | null>;
   explain(item: LabItem, audience: Audience): Promise<CheckResult>;
+  /** Single-use code (valid 7 days) the patient enters to see their released results. */
+  createPatientCode(item: LabItem): Promise<{ code?: string; error?: string }>;
+  /** Shares a RELEASED case, de-identified, to the Learning Hub. */
+  publishTeachingCase(item: LabItem, title: string): Promise<string | null>;
 }
 
 // ---------------------------------------------------------------- demo
 
 const demoImported: LabItem[] = [];
+/** Demo session memory: sign-offs, patient codes and teaching cases survive page changes until reload. */
+export const demoStore = {
+  reviews: {} as Record<string, ReviewEntry[]>,
+  codes: {} as Record<string, string>, // code -> item key
+  linked: new Set<string>(),            // item keys linked to the demo patient
+  teaching: [] as TeachingCase[],
+};
+const withReviews = (i: LabItem): LabItem => ({ ...i, reviews: demoStore.reviews[i.key] ?? [] });
 const demoItem = (key: string, title: string, story: string, report: LabReport, history: LabReport[]): LabItem => ({
   key, title, story, report, evaluation: evaluate(report, history), historyCount: history.length, reviews: [],
 });
@@ -55,7 +68,7 @@ export const demoLabApi: LabApi = {
     return [{ id: 'demo-lab', name: 'Demo Lab (Lagos)' }];
   },
   async listItems() {
-    return [...labCases.map((c) => demoItem(c.report.id, c.title, c.story, c.report, c.history)), ...demoImported];
+    return [...labCases.map((c) => demoItem(c.report.id, c.title, c.story, c.report, c.history)), ...demoImported].map(withReviews);
   },
   async importCsv(_labId, csv, fileName) {
     const { reports, errors } = parseLabCsv(csv);
@@ -69,13 +82,39 @@ export const demoLabApi: LabApi = {
     return { added, errors: errs };
   },
   async addReview(item, entry) {
-    return validateReviewAction(item.evaluation.decision, item.reviews, entry);
+    const history = demoStore.reviews[item.key] ?? [];
+    const err = validateReviewAction(item.evaluation.decision, history, entry);
+    if (!err) demoStore.reviews[item.key] = [...history, entry];
+    return err;
   },
   async explain(item, audience) {
     const input = buildExplainInput(item.report, item.evaluation, audience);
     return checkExplanation(demoExplain(input), input);
   },
+  async createPatientCode(item) {
+    const hex = Array.from({ length: 12 }, () => '0123456789ABCDEF'[Math.floor(Math.random() * 16)]).join('');
+    const code = `${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8)}`;
+    demoStore.codes[code] = item.key;
+    return { code };
+  },
+  async publishTeachingCase(item, title) {
+    if (reviewStatus(demoStore.reviews[item.key] ?? []) !== 'released') return 'Only released cases can be shared for teaching.';
+    if (demoStore.teaching.some((t) => t.id === item.key)) return 'This case is already in the Learning Hub.';
+    demoStore.teaching.push(toTeachingCase(item, title));
+    return null;
+  },
 };
+
+/** De-identified teaching copy (mirrors publish_teaching_case in the database). */
+export function toTeachingCase(item: LabItem, title: string): TeachingCase {
+  return {
+    id: item.key, title, ageBand: ageBand(item.report.patient.ageYears), sex: item.report.patient.sex,
+    decision: item.evaluation.decision,
+    results: item.evaluation.normalized.map(({ analyte, value, unit }) => ({ analyte, value, unit })),
+    flags: item.evaluation.flags.map(({ ruleId, kind, severity, message, evidence, action }) => ({ ruleId, kind, severity, message, evidence, action })),
+    rulesetVersion: item.evaluation.rulesetVersion,
+  };
+}
 
 // ---------------------------------------------------------------- live
 
@@ -198,6 +237,15 @@ export const liveLabApi: LabApi = {
       evaluation_id: item.evaluationId, reviewer_id: reviewerId, action: entry.action, note: entry.note,
       call_details: entry.callDetails ? { called: entry.callDetails.called, at: entry.callDetails.at, read_back: entry.callDetails.readBack } : null,
     });
+    return error ? error.message : null;
+  },
+  async createPatientCode(item) {
+    const { data, error } = await db().rpc('create_patient_link_code', { p_report_id: item.key });
+    return error ? { error: error.message } : { code: data as string };
+  },
+  async publishTeachingCase(item, title) {
+    const { error } = await db().rpc('publish_teaching_case', { p_evaluation_id: item.evaluationId, p_title: title });
+    if (error?.code === '23505') return 'This case is already in the Learning Hub.';
     return error ? error.message : null;
   },
   async explain(item, audience) {

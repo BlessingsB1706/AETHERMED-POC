@@ -1,4 +1,5 @@
-import { Building2, Check, Loader2, Plus, RefreshCw, ShieldCheck, Trash2, UserCheck, X } from 'lucide-react';
+import { FunctionsHttpError } from '@supabase/supabase-js';
+import { Building2, Check, Loader2, Mail, Plus, RefreshCw, ShieldCheck, Trash2, UserCheck, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Modal } from '../../components/Modal';
 import { Badge, Card, PageHeader, Toast } from '../../components/ui';
@@ -28,6 +29,8 @@ export function LiveAdminUsers() {
   const [confirmAdmin, setConfirmAdmin] = useState<ProfileRow | null>(null);
   const [newLab, setNewLab] = useState('');
   const [add, setAdd] = useState({ labId: '', userId: '', role: 'scientist' as MemberRow['member_role'] });
+  const [invite, setInvite] = useState({ email: '', fullName: '', role: 'professional' as 'professional' | 'admin', labId: '', memberRole: 'scientist' as MemberRow['member_role'] });
+  const [inviting, setInviting] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true); setError(null);
@@ -74,6 +77,20 @@ export function LiveAdminUsers() {
     if (!add.labId || !add.userId) return;
     await run('Add member', sb().from('lab_members').insert({ lab_id: add.labId, user_id: add.userId, member_role: add.role }));
   }
+  async function sendInvite(e: FormEvent) {
+    e.preventDefault();
+    setInviting(true);
+    const { error: err } = await sb().functions.invoke('invite-user', { body: { ...invite, labId: invite.labId || undefined } });
+    setInviting(false);
+    if (err) {
+      let msg = err.message;
+      if (err instanceof FunctionsHttpError) { try { msg = (await err.context.json()).error ?? msg; } catch { /* keep */ } }
+      return toast.show(`Invite failed: ${msg}`);
+    }
+    toast.show(`Invitation sent to ${invite.email}.`);
+    setInvite({ email: '', fullName: '', role: 'professional', labId: '', memberRole: 'scientist' });
+    await load();
+  }
   const removeMember = (m: MemberRow) => run('Remove member', sb().from('lab_members').delete().eq('lab_id', m.lab_id).eq('user_id', m.user_id));
 
   const select = 'rounded-xl border border-slate-200 bg-surface px-3 py-2 text-sm';
@@ -86,6 +103,22 @@ export function LiveAdminUsers() {
       />
       {error && <p role="alert" className="mb-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</p>}
       {loading && <p className="mb-6 flex items-center gap-2 text-sm text-slate-500"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</p>}
+
+      <Card className="mb-8">
+        <h2 className="mb-1 flex items-center gap-2 font-bold text-slate-900"><Mail className="h-4 w-4 text-medical-600" /> Invite by email</h2>
+        <p className="mb-4 text-xs text-slate-500">They get an email link to set a password. Invited people are verified immediately, because you are vouching for them.</p>
+        <form onSubmit={sendInvite} className="grid gap-3 md:grid-cols-6">
+          <input aria-label="Invitee email" type="email" required value={invite.email} onChange={(e) => setInvite({ ...invite, email: e.target.value })} placeholder="Email" className={`${select} md:col-span-2`} />
+          <input aria-label="Invitee full name" required value={invite.fullName} onChange={(e) => setInvite({ ...invite, fullName: e.target.value })} placeholder="Full name" className={`${select} md:col-span-2`} />
+          <select aria-label="Invitee role" value={invite.role} onChange={(e) => setInvite({ ...invite, role: e.target.value as 'professional' | 'admin' })} className={select}>
+            <option value="professional">Professional</option><option value="admin">Admin</option>
+          </select>
+          <select aria-label="Invitee lab" value={invite.labId} onChange={(e) => setInvite({ ...invite, labId: e.target.value })} className={select} disabled={invite.role === 'admin'}>
+            <option value="">No lab</option>{labs.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+          </select>
+          <button type="submit" disabled={inviting} className="rounded-xl bg-medical-600 px-4 py-2 text-sm font-semibold text-white hover:bg-medical-700 disabled:opacity-60 md:col-span-6 md:justify-self-end">{inviting ? 'Sending…' : 'Send invitation'}</button>
+        </form>
+      </Card>
 
       <Card className="mb-8 overflow-x-auto !p-0">
         <div className="flex flex-wrap items-center justify-between gap-3 p-6 pb-3">

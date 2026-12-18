@@ -1,7 +1,8 @@
-import { BookOpen, Database, FileText, FlaskConical, GraduationCap, LayoutGrid, LineChart, MessageSquare, Server, Settings, Shield, Stethoscope, Target, UserCog, Users } from 'lucide-react';
+import { BookOpen, ClipboardList, Database, FileHeart, FileText, FlaskConical, GraduationCap, LayoutGrid, LineChart, MessageSquare, Server, Settings, Shield, Stethoscope, Target, UserCog, Users } from 'lucide-react';
 import { lazy, Suspense, type ReactNode } from 'react';
 import { createBrowserRouter, Navigate, RouterProvider, type RouteObject } from 'react-router-dom';
 import { DashboardLayout, type NavGroup } from './components/DashboardLayout';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { AccountPage, DemoOnly } from './components/ModeGates';
 import { AuthProvider, RequireRole } from './lib/auth';
 import { APP_MODE } from './lib/config';
@@ -17,7 +18,6 @@ const LIVE = APP_MODE === 'live';
 const Patient = {
   Overview: lazy(() => import('./pages/patient/PatientPages').then((m) => ({ default: m.PatientOverview }))),
   Assistant: lazy(() => import('./pages/patient/PatientPages').then((m) => ({ default: m.PatientAssistant }))),
-  Learning: lazy(() => import('./pages/patient/PatientPages').then((m) => ({ default: m.PatientLearning }))),
   Career: lazy(() => import('./pages/patient/PatientPages').then((m) => ({ default: m.PatientCareer }))),
 };
 const Pro = {
@@ -27,6 +27,12 @@ const Pro = {
   Research: lazy(() => import('./pages/pro/ProPages').then((m) => ({ default: m.ProResearch }))),
   Students: lazy(() => import('./pages/pro/ProPages').then((m) => ({ default: m.ProStudents }))),
   LabReview: lazy(() => import('./pages/pro/LabReview').then((m) => ({ default: m.ProLabReview }))),
+  WorkQueue: lazy(() => import('./pages/pro/WorkQueue').then((m) => ({ default: m.ProWorkQueue }))),
+};
+const Shared = {
+  MyResults: lazy(() => import('./pages/patient/MyResults').then((m) => ({ default: m.MyResults }))),
+  LearningHub: lazy(() => import('./pages/learning/LearningHub').then((m) => ({ default: m.LearningHub }))),
+  LiveHealth: lazy(() => import('./pages/admin/LiveHealth').then((m) => ({ default: m.LiveHealth }))),
 };
 const Admin = {
   Overview: lazy(() => import('./pages/admin/AdminPages').then((m) => ({ default: m.AdminOverview }))),
@@ -44,19 +50,25 @@ const demo = (name: string, el: ReactNode) => <DemoOnly name={name}>{el}</DemoOn
 // ---------------------------------------------------------------- navigation per mode
 
 const patientNav: NavGroup[] = LIVE
-  ? [{ heading: 'My portal', items: [{ to: '/patient', label: 'My account', icon: UserCog, end: true }] }]
+  ? [
+      { heading: 'My portal', items: [{ to: '/patient/results', label: 'My results', icon: FileHeart }, { to: '/patient', label: 'My account', icon: UserCog, end: true }] },
+      { heading: 'Education', items: [{ to: '/patient/learning', label: 'Learning Hub', icon: BookOpen, roles: ['student'] }] },
+    ]
   : [
-      { heading: 'My portal', items: [{ to: '/patient', label: 'Overview', icon: LayoutGrid, end: true }, { to: '/patient/assistant', label: 'Aether AI', icon: MessageSquare }] },
+      { heading: 'My portal', items: [{ to: '/patient', label: 'Overview', icon: LayoutGrid, end: true }, { to: '/patient/results', label: 'My results', icon: FileHeart }, { to: '/patient/assistant', label: 'Aether AI', icon: MessageSquare }] },
       { heading: 'Education & growth', items: [{ to: '/patient/learning', label: 'Learning Hub', icon: BookOpen }, { to: '/patient/career', label: 'Career Match', icon: Target }] },
     ];
 const proNav: NavGroup[] = LIVE
-  ? [{ heading: 'Clinical', items: [{ to: '/pro/lab-review', label: 'Lab review', icon: FlaskConical }, { to: '/pro/account', label: 'My account', icon: UserCog }] }]
+  ? [
+      { heading: 'Clinical', items: [{ to: '/pro/queue', label: 'Work queue', icon: ClipboardList }, { to: '/pro/lab-review', label: 'Lab review', icon: FlaskConical }] },
+      { heading: 'Teaching', items: [{ to: '/pro/learning', label: 'Learning Hub', icon: BookOpen }, { to: '/pro/account', label: 'My account', icon: UserCog }] },
+    ]
   : [
-      { heading: 'Clinical', items: [{ to: '/pro', label: 'Overview', icon: LayoutGrid, end: true }, { to: '/pro/queue', label: 'AI queue', icon: Stethoscope }, { to: '/pro/lab-review', label: 'Lab review', icon: FlaskConical }, { to: '/pro/patients', label: 'Patients', icon: Users }] },
-      { heading: 'Research & teaching', items: [{ to: '/pro/research', label: 'Research hub', icon: Database }, { to: '/pro/students', label: 'Mentorship', icon: GraduationCap }] },
+      { heading: 'Clinical', items: [{ to: '/pro', label: 'Overview', icon: LayoutGrid, end: true }, { to: '/pro/work', label: 'Work queue', icon: ClipboardList }, { to: '/pro/lab-review', label: 'Lab review', icon: FlaskConical }, { to: '/pro/queue', label: 'AI queue', icon: Stethoscope }, { to: '/pro/patients', label: 'Patients', icon: Users }] },
+      { heading: 'Research & teaching', items: [{ to: '/pro/learning', label: 'Learning Hub', icon: BookOpen }, { to: '/pro/research', label: 'Research hub', icon: Database }, { to: '/pro/students', label: 'Mentorship', icon: GraduationCap }] },
     ];
 const adminNav: NavGroup[] = LIVE
-  ? [{ heading: 'Platform', items: [{ to: '/admin/users', label: 'Users & labs', icon: Users }, { to: '/admin/account', label: 'My account', icon: UserCog }] }]
+  ? [{ heading: 'Platform', items: [{ to: '/admin/users', label: 'Users & labs', icon: Users }, { to: '/admin/health', label: 'Server health', icon: Server }, { to: '/admin/account', label: 'My account', icon: UserCog }] }]
   : [
       { heading: 'Platform', items: [{ to: '/admin', label: 'Dashboard', icon: LayoutGrid, end: true }, { to: '/admin/users', label: 'Users', icon: Users }, { to: '/admin/analytics', label: 'Analytics', icon: LineChart }] },
       { heading: 'Operations', items: [{ to: '/admin/diagnostics', label: 'Diagnostics', icon: Shield }, { to: '/admin/health', label: 'Server health', icon: Server }, { to: '/admin/content', label: 'Content', icon: FileText }, { to: '/admin/settings', label: 'Settings', icon: Settings }] },
@@ -76,8 +88,9 @@ const routes: RouteObject[] = [
     element: <RequireRole roles={['patient', 'student']}><DashboardLayout nav={patientNav} roleLabel="Patient / Student" /></RequireRole>,
     children: [
       { index: true, element: LIVE ? <AccountPage /> : <Patient.Overview /> },
+      { path: 'results', element: <Shared.MyResults /> },
       { path: 'assistant', element: demo('Aether AI', <Patient.Assistant />) },
-      { path: 'learning', element: demo('Learning Hub', <Patient.Learning />) },
+      { path: 'learning', element: <Shared.LearningHub /> },
       { path: 'career', element: demo('Career Match', <Patient.Career />) },
     ],
   },
@@ -85,10 +98,12 @@ const routes: RouteObject[] = [
     path: '/pro',
     element: <RequireRole roles={['professional']}><DashboardLayout nav={proNav} roleLabel="Medical professional" /></RequireRole>,
     children: [
-      { index: true, element: LIVE ? <Navigate to="/pro/lab-review" replace /> : <Pro.Overview /> },
+      { index: true, element: LIVE ? <Navigate to="/pro/queue" replace /> : <Pro.Overview /> },
+      { path: 'work', element: <Pro.WorkQueue /> },
+      { path: 'learning', element: <Shared.LearningHub /> },
       { path: 'lab-review', element: <Pro.LabReview /> },
       { path: 'account', element: <AccountPage /> },
-      { path: 'queue', element: demo('AI queue', <Pro.Queue />) },
+      { path: 'queue', element: LIVE ? <Pro.WorkQueue /> : <Pro.Queue /> },
       { path: 'patients', element: demo('Patient directory', <Pro.Patients />) },
       { path: 'research', element: demo('Research hub', <Pro.Research />) },
       { path: 'students', element: demo('Mentorship', <Pro.Students />) },
@@ -105,7 +120,7 @@ const routes: RouteObject[] = [
       { path: 'diagnostics', element: demo('Diagnostics', <Admin.Diagnostics />) },
       { path: 'content', element: demo('Content', <Admin.Content />) },
       { path: 'settings', element: demo('Settings', <Admin.Settings />) },
-      { path: 'health', element: demo('Server health', <Admin.Health />) },
+      { path: 'health', element: LIVE ? <Shared.LiveHealth /> : <Admin.Health /> },
     ],
   },
   { path: '*', element: <NotFound /> },
@@ -115,6 +130,7 @@ const router = createBrowserRouter(APP_MODE === 'misconfigured' ? [{ path: '*', 
 
 export default function App() {
   return (
+    <ErrorBoundary>
     <ThemeProvider>
       <AuthProvider>
         <Suspense fallback={<div className="p-8 text-sm text-slate-500">Loading…</div>}>
@@ -122,5 +138,6 @@ export default function App() {
         </Suspense>
       </AuthProvider>
     </ThemeProvider>
+    </ErrorBoundary>
   );
 }

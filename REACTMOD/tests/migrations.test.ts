@@ -208,4 +208,83 @@ describe('supabase migrations', () => {
       expect(await as(WANNABE, `select * from public.my_labs()`)).toHaveLength(0);
     });
   });
+  describe('patient portal, learning hub, monitoring', () => {
+    const PATIENT = '10000000-0000-0000-0000-000000000006';
+    const STUDENT = '10000000-0000-0000-0000-000000000007';
+    let releasedReport = '', unreleasedReport = '', releasedEval = '';
+
+    beforeAll(async () => {
+      await signUp(PATIENT, { full_name: 'Pat Ient' });
+      await signUp(STUDENT, { full_name: 'Stu Dent', requested_role: 'student' });
+      const imp = async (id: string, value: number) => {
+        const [r] = await as<{ r: { report_id: string } }>(PRO, `select public.import_lab_report($1, $2::jsonb) as r`, [LAB, JSON.stringify({
+          id, patient: { id: 'P-PORTAL-9', sex: 'F', ageYears: 63 }, sample: {},
+          results: [{ analyte: 'HB', value, unit: 'g/dL', collectedAt: '2026-12-18T08:00:00Z' }],
+        })]);
+        const [e] = await as<{ id: string }>('service', `insert into public.evaluations (report_id, ruleset_version, decision, flags, normalized) values ($1, 't', 'needs-review', $2, $3) returning id`,
+          [r.r.report_id, JSON.stringify([{ ruleId: 'HB.range.low', kind: 'range', severity: 'warning', message: 'Hemoglobin low', evidence: 'ref 12-15.5', action: 'review' }]),
+           JSON.stringify([{ analyte: 'HB', value, unit: 'g/dL', collectedAt: '2026-12-18T08:00:00Z' }])]);
+        return { report: r.r.report_id, evaluation: e.id };
+      };
+      const a = await imp('R-PORTAL-1', 10.9);
+      const b = await imp('R-PORTAL-2', 11.4);
+      releasedReport = a.report; releasedEval = a.evaluation; unreleasedReport = b.report;
+      await as(PRO, `insert into public.review_actions (evaluation_id, reviewer_id, action, note) values ($1, $2, 'released', 'Reviewed, mild anaemia.')`, [a.evaluation, PRO]);
+    });
+
+    it('lab staff create single-use codes; patients link once and see only RELEASED results', async () => {
+      await expect(as(OUTSIDER, `select public.create_patient_link_code($1)`, [releasedReport])).rejects.toThrow(/not allowed/);
+      const [{ code }] = await as<{ code: string }>(PRO, `select public.create_patient_link_code($1) as code`, [releasedReport]);
+      expect(code).toMatch(/^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/);
+      expect(await as(PATIENT, `select * from public.my_results()`)).toHaveLength(0);
+      const [bad] = await as<{ r: { ok: boolean } }>(PATIENT, `select public.claim_patient_link('0000-0000-0000') as r`);
+      expect(bad.r.ok).toBe(false);
+      const [good] = await as<{ r: { ok: boolean; lab: string } }>(PATIENT, `select public.claim_patient_link($1) as r`, [code.toLowerCase()]);
+      expect(good.r).toEqual({ ok: true, lab: 'Lab A' });
+      const [again] = await as<{ r: { ok: boolean } }>(STUDENT, `select public.claim_patient_link($1) as r`, [code]);
+      expect(again.r.ok).toBe(false);                                   // single use
+      const mine = await as<{ evaluation_id: string; lab_name: string }>(PATIENT, `select evaluation_id, lab_name from public.my_results()`);
+      expect(mine.map((m) => m.evaluation_id)).toEqual([releasedEval]); // the unreleased report is not visible
+      expect(await as(PATIENT, `select id from public.lab_reports where id = $1`, [unreleasedReport])).toHaveLength(0);
+      expect(await as(PATIENT, `select id from public.lab_results where report_id = $1`, [releasedReport])).toHaveLength(1);
+      expect(await as(PATIENT, `select * from public.review_actions`)).toHaveLength(0); // never sees staff notes
+      await expect(as(PRO, `select public.claim_patient_link($1)`, [code])).rejects.toThrow(/only patient accounts/);
+    });
+
+    it('locks out after 5 wrong codes in an hour', async () => {
+      // STUDENT already has 1 failed attempt from the previous test (reusing a used code): 4 more reach the limit of 5.
+      for (let i = 0; i < 4; i++) await as(STUDENT, `select public.claim_patient_link('FFFF-FFFF-000${i}')`);
+      await expect(as(STUDENT, `select public.claim_patient_link('FFFF-FFFF-0009')`)).rejects.toThrow(/too many attempts/);
+    });
+
+    it('teaching cases: released only, de-identified, readable by learners not patients', async () => {
+      const [{ ev }] = await as<{ ev: string }>('service', `select id as ev from public.evaluations where report_id = $1`, [unreleasedReport]);
+      await expect(as(PRO, `select public.publish_teaching_case($1, 'Mild anaemia')`, [ev])).rejects.toThrow(/only released cases/);
+      const [{ id }] = await as<{ id: string }>(PRO, `select public.publish_teaching_case($1, 'Mild anaemia in a woman in her 60s') as id`, [releasedEval]);
+      const [tc] = await as<Record<string, unknown>>(STUDENT, `select * from public.teaching_cases where id = $1`, [id]);
+      expect(tc.age_band).toBe('60–69');
+      const text = JSON.stringify(tc);
+      expect(text).not.toContain('P-PORTAL-9');
+      expect(text).not.toContain('R-PORTAL');
+      expect(JSON.stringify(tc.results)).not.toContain('2026-12-18');
+      expect(await as(PATIENT, `select * from public.teaching_cases`)).toHaveLength(0);
+      await as(STUDENT, `insert into public.teaching_attempts (case_id, correct) values ($1, true)`, [id]);
+      await expect(as(STUDENT, `insert into public.teaching_attempts (user_id, case_id, correct) values ($1, $2, true)`, [PATIENT, id])).rejects.toThrow(/row-level security/);
+    });
+
+    it('client errors: tokens stripped from URLs, admin-only reading, anon cannot log', async () => {
+      await as(PRO, `select public.log_client_error('TypeError: x is undefined', 'at foo', 'https://app.test/reset-password?token=SECRET#access_token=SECRET2', 'v1', 'UA')`);
+      expect(await as(PRO, `select * from public.client_errors`)).toHaveLength(0);
+      const [row] = await as<{ url: string; message: string }>(ADMIN, `select url, message from public.client_errors order by id desc limit 1`);
+      expect(row.url).toBe('https://app.test/reset-password');
+      await expect(as('anon', `select public.log_client_error('x', null, null, null, null)`)).rejects.toThrow(/permission denied/);
+    });
+
+    it('health stats are admin-only', async () => {
+      const [s] = await as<{ s: Record<string, number> }>(ADMIN, `select public.admin_health_stats() as s`);
+      expect(s.s.pending_review).toBeGreaterThanOrEqual(1);
+      expect(s.s.client_errors_24h).toBeGreaterThanOrEqual(1);
+      await expect(as(PRO, `select public.admin_health_stats()`)).rejects.toThrow(/admins only/);
+    });
+  });
 });

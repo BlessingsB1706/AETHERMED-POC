@@ -24,13 +24,14 @@ Create a project at supabase.com, choosing the region nearest your users. From *
 - the **anon / publishable key**;
 - the **project ref**.
 
-### 2. Database: run the 5 migrations
+### 2. Database: run the 6 migrations
 **Dashboard → SQL Editor**: paste and run each file **in this order**:
 1. `supabase/migrations/20261211000100_core_schema.sql`
 2. `supabase/migrations/20261211000200_functions_triggers.sql`
 3. `supabase/migrations/20261211000300_rls_policies.sql`
 4. `supabase/migrations/20261217000100_review_rules_atomic_import.sql`
 5. `supabase/migrations/20261218000100_admin_management.sql`
+6. `supabase/migrations/20261219000100_patient_portal_learning_monitoring.sql`
 
 Or, from the repo root with the CLI (`npx supabase init` once, answering No to the editor prompts):
 
@@ -46,21 +47,17 @@ npx supabase link --project-ref YOUR_PROJECT_REF
 npx supabase db push
 ```
 
-### 3. Server functions (rules engine + AI)
-These need the CLI steps above (`init`, `login`, `link`).
+### 3. Server functions (rules engine, AI, invitations, health)
+These need the CLI steps above (`init`, `login`, `link`). This deploys all four (`evaluate-report`, `ai-explain`, `invite-user`, `health`):
 
 ```bash
-npx supabase functions deploy evaluate-report
-```
-
-```bash
-npx supabase functions deploy ai-explain
+npx supabase functions deploy
 ```
 
 Then set the secrets **in your own terminal**. Never paste keys into chat, code or `VITE_*` variables.
 
 ```bash
-npx supabase secrets set ANTHROPIC_API_KEY=your-key ALLOWED_ORIGIN=https://YOUR-PRODUCTION-DOMAIN
+npx supabase secrets set ANTHROPIC_API_KEY=your-key ALLOWED_ORIGIN=https://YOUR-PRODUCTION-DOMAIN SITE_URL=https://YOUR-PRODUCTION-DOMAIN
 ```
 
 ### 4. Auth settings (Supabase Dashboard → Authentication)
@@ -90,11 +87,17 @@ where id = (select id from auth.users where email = 'YOU@example.com');
 This can't be automated safely: an automatic "first sign-up becomes admin" would let whoever signs up first take over.
 
 ### 7. Everything else happens in the app
-As admin, in **Users & labs**:
-1. **Create your lab**, e.g. "Pilot Lab Lagos".
-2. A scientist signs up as **Professional**. They wait on "Verification pending" until you click **Verify**.
-3. **Add them to the lab.**
-4. They open **Lab review → Import CSV** (start with the Sample CSV). Each report gets the server's decision, and they sign off: critical results need a documented call with read-back.
+1. **Create your lab.** As admin, in **Users & labs**, create e.g. "Pilot Lab Lagos".
+2. **Add staff, either way:**
+   - **Invite** them by email (they arrive verified, already in the lab); or
+   - they sign up as **Professional** and wait on "Verification pending" until you **Verify** them and add them to the lab.
+3. **Staff work from the Work queue** (critical first) and **Lab review**:
+   - import a CSV (start with the Sample CSV);
+   - sign off: critical results need a documented call with read-back;
+   - optionally **create a patient access code** for the lab slip, and **share** released cases to the Learning Hub.
+4. **Patients** sign up, open **My results**, and enter the code. They see only released results, with an optional plain-language explanation.
+5. **Students** use the **Learning Hub**: de-identified, released cases as quizzes.
+6. **Admins** check **Server health** for service status, workload, AI usage and app errors.
 
 ### 8. Before real patients
 - [ ] A pathologist validates every reference range, critical limit and analyser index in `REACTMOD/src/lib/labRules/ruleset.ts`, then bump `RULESET_VERSION`.
@@ -103,6 +106,5 @@ As admin, in **Users & labs**:
 - [ ] Turn on Supabase backups (Point-in-Time Recovery on paid plans).
 
 ## What is NOT in production yet (shows "coming soon")
-- **Patient and student features** (health dashboard, Aether AI chat, Learning Hub, Career Match), and the professional AI queue, patient directory, research and mentorship pages.
-- **Admin analytics, diagnostics, content, server health and settings.**
-- **Admin invitation emails.** For now, people sign up themselves and an admin verifies them.
+- **Patient health dashboard**, Aether AI chat and Career Match; the professional patient directory, research and mentorship pages.
+- **Admin analytics, diagnostics, content and settings.**

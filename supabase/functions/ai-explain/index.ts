@@ -4,6 +4,7 @@
  * Layer 2: explains a stored Layer 1 evaluation in plain language. The AI never sets the decision:
  * the response's "decision" always comes from the database. Only de-identified data is sent.
  * Every call (including refusals and outputs that fail the guardrails) is stored in ai_explanations.
+ * Patients (released results only, via RLS) always get audience 'patient'. Limit: 30 calls per user per hour.
  *
  * Secrets: ANTHROPIC_API_KEY (required). Optional: AI_MODEL (default claude-opus-5-5).
  */
@@ -38,6 +39,15 @@ Deno.serve(async (req) => {
   }
   if (!isUuid(evaluationId)) return json({ error: 'evaluationId must be a UUID' }, 400);
   if (audience !== 'patient' && audience !== 'clinician') return json({ error: 'audience must be "patient" or "clinician"' }, 400);
+
+  // Patients and students always get the patient-level explanation.
+  const { data: me } = await serviceClient.from('profiles').select('role').eq('id', userId).single();
+  if (me?.role === 'patient' || me?.role === 'student') audience = 'patient';
+
+  // Cost guard: at most 30 explanations per user per hour.
+  const since = new Date(Date.now() - 3600_000).toISOString();
+  const { count } = await serviceClient.from('ai_explanations').select('id', { count: 'exact', head: true }).eq('requested_by', userId).gte('created_at', since);
+  if ((count ?? 0) >= 30) return json({ error: 'Explanation limit reached (30 per hour). Try again later.' }, 429);
 
   // Read as the user: RLS guarantees they belong to the lab that owns this evaluation.
   const { data: row, error } = await userClient

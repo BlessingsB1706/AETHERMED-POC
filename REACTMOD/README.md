@@ -121,6 +121,17 @@ A signed-out visitor is sent to `/login`. A signed-in user on the wrong portal i
   - **Admin team** list with revoke/remove, plus profile, password change with validation, 2FA, data masking, and maintenance mode with a confirmation step.
 - **Server health** (`/admin/health`): overall status banner, CPU/memory/disk/network gauges, requests per minute, error rate, p95 latency, live CPU and latency charts (3 s polling, pausable), per-service status/latency/30-day uptime, and an incident timeline. Simulated in demo mode; with `VITE_DEMO_MODE=false` it calls `GET {VITE_API_URL}/health` (shape: `HealthSnapshot` in `lib/health.ts`), which must require an admin session server-side.
 
+## Features added in v1.3
+
+- **Work queue** (`/pro/work`; `/pro/queue` in production): reports grouped by urgency (critical, recollect, review, ready, done); opens Lab review on the chosen report.
+- **Patient results portal** (`/patient/results`):
+  - lab staff create a single-use **patient access code** in Lab review;
+  - the patient enters it once and sees **only released** results, with a plain-language explanation.
+  - Demo code: `DEMO-2026-0001`.
+- **Learning Hub** (students and professionals): staff **share released cases**; only an age band, sex, values and flags are copied. Each case becomes a short quiz (`src/lib/learning.ts`).
+- **Admin invitations** (production): invite by email; the invitee arrives verified, optionally already in a lab.
+- **Monitoring:** an error boundary plus global error capture (`src/lib/monitoring.ts`) that logs to the database in production; a production **Server health** page with real checks.
+
 ## Demo vs production mode
 
 | `VITE_DEMO_MODE` | Supabase vars | Result |
